@@ -1,0 +1,22 @@
+# Template of every variable the environments accept (spec section 18).
+# The real per-environment values live in environments/<env>/terraform.tfvars.
+# NEVER put a password, key or token in a tfvars file: sensitive values are
+# passed through TF_VAR_* environment variables or the CI/CD secret store.
+
+project_name = "cloud5"
+environment  = "dev"       # dev | test | prod
+owner        = "your-name"
+aws_region   = "eu-west-2" # Learner Lab: eu-west-2
+vpc_cidr     = "10.20.0.0/16"
+az_count     = 2
+
+# Network (Part 1)
+enable_nat_gateway = false # NAT Gateways cost money
+single_nat_gateway = true  # true = 1 shared NAT, false = 1 per AZ
+enable_s3_endpoint = true  # free S3 gateway endpoint
+
+# Coming in the next parts
+# instance_type     = "t3.micro"
+# min_size          = 2
+# max_size          = 4
+# db_instance_class = "db.t3.micro"

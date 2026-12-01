@@ -1,0 +1,17 @@
+# Terraform local files (spec section 23: no .terraform, no tfstate in the repo)
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+
+# Secrets: never commit these (use CI secrets / TF_VAR_* environment variables)
+*.secret.tfvars
+.env
+*.pem
+
+# NOTE: .terraform.lock.hcl SHOULD be committed (pins provider versions).
+# NOTE: environments/*/terraform.tfvars is committed on purpose: it only holds
+#       non-secret settings (CIDR ranges, sizing, feature toggles).
