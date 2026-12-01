@@ -1,7 +1,7 @@
 project_name = "cloud5"
 environment  = "test"
 owner        = "samar" # <- put your name
-aws_region   = "eu-west-2"
+aws_region   = "us-east-1"
 vpc_cidr     = "10.21.0.0/16"
 az_count     = 2
 
