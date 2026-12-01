@@ -7,7 +7,7 @@
 terraform {
   backend "s3" {
     key          = "dev/terraform.tfstate"
-    region       = "eu-west-2"
+    region       = "us-east-1"
     encrypt      = true
     use_lockfile = true
   }

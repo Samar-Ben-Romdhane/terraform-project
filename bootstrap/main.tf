@@ -30,7 +30,7 @@ data "aws_caller_identity" "current" {}
 
 locals {
   # S3 bucket names are global: the account ID makes the name unique per learner.
-  state_bucket_name = "${var.project_name}-tfstate-${data.aws_caller_identity.current.account_id}"
+  state_bucket_name = "${var.project_name}-tfstate-${data.aws_caller_identity.current.account_id}${var.bucket_suffix}"
 }
 
 resource "aws_s3_bucket" "state" {

@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "AWS region (set to the region your lab allows)"
   type        = string
-  default     = "eu-west-2"
+  default     = "us-east-1"
 }
 
 variable "project_name" {
@@ -19,4 +19,10 @@ variable "owner" {
   description = "Owner of the resources (your name or team), used in the Owner tag"
   type        = string
   default     = "samar"
+}
+
+variable "bucket_suffix" {
+  description = "Suffix that makes the state bucket name globally unique"
+  type        = string
+  default     = "-samar"
 }
