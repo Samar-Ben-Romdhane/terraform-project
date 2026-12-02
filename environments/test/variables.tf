@@ -77,3 +77,27 @@ variable "health_check_path" {
   type        = string
   default     = "/"
 }
+
+variable "instance_type" {
+  description = "EC2 instance type of the application servers"
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "min_size" {
+  description = "Minimum (and initial) number of instances in the Auto Scaling Group"
+  type        = number
+  default     = 2
+}
+
+variable "max_size" {
+  description = "Maximum number of instances in the Auto Scaling Group"
+  type        = number
+  default     = 4
+}
+
+variable "instance_profile_name" {
+  description = "Existing IAM instance profile for the instances (the Learner Lab forbids creating IAM roles)"
+  type        = string
+  default     = "LabInstanceProfile"
+}
