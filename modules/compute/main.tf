@@ -1,5 +1,5 @@
-# Launch Template + Auto Scaling Group running a small web server in the private
-# subnets, registered in the Load Balancer target group.
+# Launch Template + Auto Scaling Group running the demo application (app/server.py) in the
+# private subnets, registered in the Load Balancer target group.
 
 data "aws_ami" "al2023" {
   most_recent = true
@@ -29,7 +29,10 @@ resource "aws_launch_template" "this" {
   update_default_version = true
 
   user_data = base64encode(templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    app_name = var.name
+    app_name       = var.name
+    app_port       = var.app_port
+    app_version    = var.app_version
+    app_source_b64 = base64encode(var.app_source)
   }))
 
   iam_instance_profile {

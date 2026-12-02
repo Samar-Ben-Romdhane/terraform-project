@@ -101,3 +101,9 @@ variable "instance_profile_name" {
   type        = string
   default     = "LabInstanceProfile"
 }
+
+variable "app_version" {
+  description = "Version label of the demo application; changing it rolls out new instances"
+  type        = string
+  default     = "1.0.0"
+}

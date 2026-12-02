@@ -23,6 +23,33 @@ variable "target_group_arn" {
   type        = string
 }
 
+variable "app_source" {
+  description = "Python source code of the application (embedded in the user data and started as a systemd service)"
+  type        = string
+}
+
+variable "app_port" {
+  description = "Port the application listens on (must match the target group and the security group)"
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = var.app_port >= 1 && var.app_port <= 65535
+    error_message = "app_port must be between 1 and 65535."
+  }
+}
+
+variable "app_version" {
+  description = "Version label shown by the application; changing it rolls out new instances"
+  type        = string
+  default     = "1.0.0"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+$", var.app_version))
+    error_message = "app_version may only contain letters, digits, dots, underscores and hyphens."
+  }
+}
+
 variable "instance_type" {
   description = "EC2 instance type"
   type        = string
