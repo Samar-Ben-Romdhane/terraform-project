@@ -27,3 +27,13 @@ output "nat_public_ips" {
   description = "NAT Gateway public IPs (empty if disabled)"
   value       = module.network.nat_public_ips
 }
+
+output "alb_dns_name" {
+  description = "Public DNS name of the Load Balancer"
+  value       = module.load_balancer.alb_dns_name
+}
+
+output "alb_url" {
+  description = "URL of the application (HTTP)"
+  value       = "http://${module.load_balancer.alb_dns_name}"
+}

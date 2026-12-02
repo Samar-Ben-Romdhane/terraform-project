@@ -53,3 +53,27 @@ variable "enable_s3_endpoint" {
   type        = bool
   default     = true
 }
+
+variable "app_port" {
+  description = "Port the application listens on (Load Balancer to instances)"
+  type        = number
+  default     = 80
+}
+
+variable "db_port" {
+  description = "Database port (3306 MySQL/MariaDB, 5432 PostgreSQL)"
+  type        = number
+  default     = 3306
+}
+
+variable "alb_ingress_cidrs" {
+  description = "CIDR blocks allowed to reach the Load Balancer over HTTP"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "health_check_path" {
+  description = "HTTP path used by the target group health check"
+  type        = string
+  default     = "/"
+}
