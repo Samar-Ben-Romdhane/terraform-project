@@ -12,6 +12,8 @@ Internet --HTTP 80--> ALB --app_port--> instances (private subnets) --db_port-->
 | Instances accept web traffic only from the ALB | `app-sg` inbound `app_port` from `alb-sg` | Same |
 | Database accepts connections only from the app tier | `db-sg` inbound `db_port` from `app-sg`, no outbound rule | Same |
 | Database not reachable from the Internet | Private DB subnets with no Internet route and no public IP | Results: RDS not directly accessible |
+| Instances not reachable from the Internet | Private subnets, no public IP, only the ALB security group may connect | Same |
+| Instance metadata hardened | Launch Template requires IMDSv2 (`http_tokens = "required"`) | Same |
 | No password or secret in Git | `.gitignore`, sensitive values via `TF_VAR_*` or CI secrets | Same |
 | Limited administrative access | No SSH rule at all; instances are in private subnets | Same |
 | Public S3 access blocked | Public access block on the state bucket (see `scripts/bootstrap-state.sh`) | Same |
