@@ -66,7 +66,10 @@ module "compute" {
 
 ## Notes
 
-- Changing `app_source` or `app_version` creates a new Launch Template version and the group
-  replaces its instances one by one (instance refresh), keeping at least half of them in service.
+- Changing `app_source` or `app_version` creates a new Launch Template version, and the Auto Scaling
+  Group uses it for every instance it launches from then on. Existing instances are **not** replaced
+  automatically: the Learner Lab policy denies `autoscaling:StartInstanceRefresh`, so Terraform's
+  `instance_refresh` cannot be used. Replace the servers by hand, one at a time: terminate one
+  instance, wait until its replacement is `healthy` in the target group, then terminate the next.
 - The number of instances is driven by `min_size`; the desired capacity is left to the scaling
   policy, so Terraform never fights it.

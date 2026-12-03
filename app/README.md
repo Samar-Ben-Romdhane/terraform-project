@@ -23,5 +23,6 @@ curl http://localhost:8080/api/info
 
 The `compute` module embeds `app/server.py` in the Launch Template user data and starts it as a
 systemd service (`demoapp`) running as an unprivileged user. Changing this file, or the
-`app_version` variable, creates a new Launch Template version and the Auto Scaling Group replaces
-its instances one by one (rolling instance refresh) without downtime.
+`app_version` variable, creates a new Launch Template version that every newly launched instance
+uses. To roll it out, terminate the running instances one at a time and let the Auto Scaling Group
+replace them (the Learner Lab does not allow the automatic instance refresh).

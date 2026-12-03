@@ -73,15 +73,6 @@ resource "aws_autoscaling_group" "this" {
     version = aws_launch_template.this.latest_version
   }
 
-  # A new Launch Template version (new user_data, AMI...) replaces instances one by one.
-  instance_refresh {
-    strategy = "Rolling"
-
-    preferences {
-      min_healthy_percentage = 50
-    }
-  }
-
   dynamic "tag" {
     for_each = merge(var.tags, { Name = "${var.name}-app" })
 
