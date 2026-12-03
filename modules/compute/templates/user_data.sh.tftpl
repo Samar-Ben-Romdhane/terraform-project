@@ -1,20 +1,45 @@
 #!/bin/bash
-# Demo web server (Amazon Linux 2023): nginx + a page showing which instance answered.
+# Installs and starts the demo application. Python 3 is already on Amazon Linux 2023 and the
+# app only uses its standard library, so nothing is downloaded: no NAT or package repository needed.
 # Log: /var/log/user-data.log
 exec > >(tee /var/log/user-data.log) 2>&1
 set -eux
 
-dnf install -y nginx
-systemctl enable --now nginx
+useradd --system --no-create-home --shell /sbin/nologin demoapp || true
+mkdir -p /opt/demoapp
+echo '${app_source_b64}' | base64 -d > /opt/demoapp/server.py
+chown -R demoapp:demoapp /opt/demoapp
 
-# Instance metadata (IMDSv2)
-TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
-INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
-AZ=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+cat > /etc/systemd/system/demoapp.service <<UNIT
+[Unit]
+Description=Demo application
+After=network-online.target
+Wants=network-online.target
 
-cat > /usr/share/nginx/html/index.html <<HTML
-<h1>Terraform Cloud Project</h1>
-<p>Environment: ${app_name}</p>
-<p>Host: $(hostname)</p>
-<p>Instance: $INSTANCE_ID ($AZ)</p>
-HTML
+[Service]
+User=demoapp
+Environment=APP_PORT=${app_port}
+Environment=APP_NAME=${app_name}
+Environment=APP_VERSION=${app_version}
+ExecStart=/usr/bin/python3 /opt/demoapp/server.py
+Restart=always
+RestartSec=2
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now demoapp
+
+# Write the first answer of the app to the log (debugging aid)
+for i in $(seq 1 10); do
+  curl -fsS "http://127.0.0.1:${app_port}/health" && break
+  sleep 1
+done

@@ -4,13 +4,15 @@ Creates the application tier: a Launch Template, an Auto Scaling Group that spre
 instances over the private subnets (so over several Availability Zones), registers them in the
 Load Balancer target group, and a CPU target-tracking scaling policy.
 
-The instances run a small nginx server (`templates/user_data.sh.tftpl`). Its page shows the
-host name, the instance ID and the Availability Zone, so refreshing the Load Balancer URL shows
-the requests being spread over several servers.
+The instances run the demo application passed in `app_source` (`app/server.py` at the root of the
+repository). The module embeds it in the user data and starts it as a systemd service under an
+unprivileged user. The app only needs Python 3, already present on Amazon Linux 2023, so no package
+is downloaded at boot. Its page shows the host name, instance ID and Availability Zone, so refreshing
+the Load Balancer URL shows the requests being spread over several servers.
 
-Security choices: private subnets (no public IP), only the Load Balancer can reach them,
-IMDSv2 required, no SSH. The Learner Lab forbids creating IAM roles, so the existing
-`LabInstanceProfile` is used.
+Security choices: private subnets (no public IP), only the Load Balancer can reach the instances,
+IMDSv2 required, no SSH, service hardened with systemd (`NoNewPrivileges`, `ProtectSystem=strict`).
+The Learner Lab forbids creating IAM roles, so the existing `LabInstanceProfile` is used.
 
 ## Usage
 
@@ -22,6 +24,10 @@ module "compute" {
   private_subnet_ids    = module.network.private_app_subnet_ids
   app_security_group_id = module.security.app_security_group_id
   target_group_arn      = module.load_balancer.target_group_arn
+
+  app_source  = file("${path.module}/../../app/server.py")
+  app_port    = 80
+  app_version = "1.0.0"
 
   instance_type = "t3.micro"
   min_size      = 2
@@ -39,6 +45,9 @@ module "compute" {
 | `private_subnet_ids` | list(string) | n/a | Private app subnets (at least 2) |
 | `app_security_group_id` | string | n/a | Security group of the instances |
 | `target_group_arn` | string | n/a | Target group to register in |
+| `app_source` | string | n/a | Python source code of the application |
+| `app_port` | number | `80` | Port of the application |
+| `app_version` | string | `1.0.0` | Version label shown by the app |
 | `instance_type` | string | `t3.micro` | EC2 instance type |
 | `min_size` | number | `2` | Minimum and initial number of instances |
 | `max_size` | number | `4` | Maximum number of instances |
@@ -57,7 +66,10 @@ module "compute" {
 
 ## Notes
 
-- The number of instances is driven by `min_size`: raising it temporarily makes the group add
-  instances (the "Auto Scaling" test), lowering it lets the group scale back in.
-- A change of user data creates a new Launch Template version and the group replaces its
-  instances one by one (instance refresh).
+- Changing `app_source` or `app_version` creates a new Launch Template version, and the Auto Scaling
+  Group uses it for every instance it launches from then on. Existing instances are **not** replaced
+  automatically: the Learner Lab policy denies `autoscaling:StartInstanceRefresh`, so Terraform's
+  `instance_refresh` cannot be used. Replace the servers by hand, one at a time: terminate one
+  instance, wait until its replacement is `healthy` in the target group, then terminate the next.
+- The number of instances is driven by `min_size`; the desired capacity is left to the scaling
+  policy, so Terraform never fights it.

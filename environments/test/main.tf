@@ -40,6 +40,10 @@ module "compute" {
   app_security_group_id = module.security.app_security_group_id
   target_group_arn      = module.load_balancer.target_group_arn
 
+  app_source  = file("${path.module}/../../app/server.py")
+  app_port    = var.app_port
+  app_version = var.app_version
+
   instance_type         = var.instance_type
   min_size              = var.min_size
   max_size              = var.max_size
