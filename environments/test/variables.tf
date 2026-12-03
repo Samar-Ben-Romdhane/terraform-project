@@ -107,3 +107,27 @@ variable "app_version" {
   type        = string
   default     = "1.0.0"
 }
+
+variable "db_instance_class" {
+  description = "RDS instance class"
+  type        = string
+  default     = "db.t3.micro"
+}
+
+variable "db_engine_version" {
+  description = "MySQL version of the database (major.minor)"
+  type        = string
+  default     = "8.4"
+}
+
+variable "db_multi_az" {
+  description = "Standby database replica in a second Availability Zone"
+  type        = bool
+  default     = false
+}
+
+variable "db_storage_encrypted" {
+  description = "Encrypt the database storage at rest"
+  type        = bool
+  default     = true
+}

@@ -42,3 +42,29 @@ output "autoscaling_group_name" {
   description = "Name of the Auto Scaling Group"
   value       = module.compute.autoscaling_group_name
 }
+
+output "db_endpoint" {
+  description = "Address of the database (private, reachable only from the application tier)"
+  value       = module.database.db_endpoint
+}
+
+output "db_name" {
+  description = "Name of the initial database"
+  value       = module.database.db_name
+}
+
+output "db_username" {
+  description = "Master user of the database"
+  value       = module.database.db_username
+}
+
+output "db_password" {
+  description = "Generated master password of the database (sensitive; also stored in the encrypted state)"
+  value       = module.database.db_password
+  sensitive   = true
+}
+
+output "assets_bucket_name" {
+  description = "Name of the S3 bucket for resources, logs and backups"
+  value       = module.storage.bucket_name
+}
