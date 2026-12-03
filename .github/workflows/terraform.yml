@@ -1,0 +1,351 @@
+# Terraform CI/CD
+#
+#   Pull request  -> format check, validate (dev/test/prod), plan (dev/test/prod) posted on the PR
+#   Manual run    -> action "plan"  : plan one environment and save it
+#                    action "apply" : apply a saved plan (main branch only, same commit, typed confirmation)
+#
+# Nothing is ever applied automatically. See docs/cicd.md.
+
+name: Terraform
+
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+  && format('Terraform {0} - {1}', inputs.action, inputs.environment)
+  || format('Terraform checks - PR #{0}', github.event.number) }}
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, test, prod]
+        required: true
+      action:
+        description: "plan = show and save a plan / apply = apply a plan saved by an earlier plan run"
+        type: choice
+        options: [plan, apply]
+        default: plan
+      plan_run_id:
+        description: "apply only: ID of the plan run to apply (the number at the end of its URL)"
+        type: string
+        required: false
+      confirm:
+        description: "apply only: type the environment name again to confirm"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# One run at a time per environment (applies are never cancelled); outdated PR runs are cancelled.
+concurrency:
+  group: terraform-${{ github.event_name == 'workflow_dispatch' && inputs.environment || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_DEFAULT_REGION: us-east-1
+
+jobs:
+  # ------------------------------------------------------------------ which environments?
+  setup:
+    name: Select environments
+    if: github.event_name == 'pull_request' || inputs.action == 'plan'
+    runs-on: ubuntu-latest
+    outputs:
+      environments: ${{ steps.envs.outputs.list }}
+    steps:
+      - id: envs
+        env:
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ inputs.environment }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "list=[\"$TARGET\"]" >> "$GITHUB_OUTPUT"
+          else
+            echo 'list=["dev","test","prod"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  # ------------------------------------------------------------------ terraform fmt -check
+  fmt:
+    name: Format check
+    needs: setup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ vars.TF_VERSION || 'latest' }}
+          terraform_wrapper: false
+
+      - name: terraform fmt -check
+        run: terraform fmt -check -recursive -diff
+
+  # ------------------------------------------------------------------ terraform validate
+  validate:
+    name: Validate (${{ matrix.environment }})
+    needs: setup
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.setup.outputs.environments) }}
+    defaults:
+      run:
+        working-directory: environments/${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ vars.TF_VERSION || 'latest' }}
+          terraform_wrapper: false
+
+      - name: terraform init (no backend, no credentials needed)
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        run: terraform validate
+
+  # ------------------------------------------------------------------ terraform plan
+  plan:
+    name: Plan (${{ matrix.environment }})
+    needs: [setup, fmt, validate]
+    # Never run with secrets on a pull request coming from a fork
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.setup.outputs.environments) }}
+    defaults:
+      run:
+        working-directory: environments/${{ matrix.environment }}
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ vars.TF_VERSION || 'latest' }}
+          terraform_wrapper: false
+
+      - name: Check AWS credentials
+        run: |
+          if ! aws sts get-caller-identity --query Account --output text > /dev/null 2>&1; then
+            echo "::error::AWS credentials are missing or expired. Learner Lab credentials last a few hours: run scripts/update-github-secrets.sh (see docs/cicd.md)."
+            exit 1
+          fi
+
+      - name: terraform init
+        run: |
+          TF_STATE_BUCKET="$(bash "$GITHUB_WORKSPACE/scripts/bootstrap-state.sh" --name)"
+          terraform init -input=false -backend-config="bucket=${TF_STATE_BUCKET}"
+
+      - name: terraform plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # A pull request plan only reads: it must not hold the state lock
+          lock_flag=""
+          if [ "$EVENT" = "pull_request" ]; then lock_flag="-lock=false"; fi
+          set +e
+          terraform plan -input=false -no-color -out=tfplan $lock_flag 2>&1 | tee plan-run.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -eq 0 ]; then
+            terraform show -no-color tfplan > plan.txt
+          else
+            cp plan-run.log plan.txt
+          fi
+          echo "$GITHUB_SHA" > plan-sha.txt
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the plan in the run summary
+        if: ${{ !cancelled() }}
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        run: |
+          {
+            echo "## Terraform plan: ${ENVIRONMENT}"
+            echo
+            if [ "$EXITCODE" != "0" ]; then echo "**The plan failed.**"; echo; fi
+            echo '```'
+            cat plan.txt
+            echo '```'
+            if [ "$EVENT" = "workflow_dispatch" ] && [ "$EXITCODE" = "0" ]; then
+              echo
+              echo "To apply exactly this plan: run this workflow again from **main** with action = apply, environment = ${ENVIRONMENT}, plan_run_id = ${RUN_ID}, confirm = ${ENVIRONMENT}."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the readable plan
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-${{ matrix.environment }}
+          path: environments/${{ matrix.environment }}/plan.txt
+          retention-days: 14
+
+      # The binary plan is only saved for manual runs, so that it can be applied later.
+      # It may contain sensitive values: keep the repository private.
+      - name: Keep the plan to apply
+        if: ${{ github.event_name == 'workflow_dispatch' && steps.plan.outputs.exitcode == '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.environment }}
+          path: |
+            environments/${{ matrix.environment }}/tfplan
+            environments/${{ matrix.environment }}/plan-sha.txt
+          retention-days: 3
+
+      - name: Comment the plan on the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/github-script@v7
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        with:
+          script: |
+            const fs = require('fs');
+            const environment = process.env.ENVIRONMENT;
+            const failed = process.env.EXITCODE !== '0';
+            let plan = fs.readFileSync(`environments/${environment}/plan.txt`, 'utf8');
+            const limit = 60000;
+            if (plan.length > limit) {
+              plan = plan.slice(0, limit) + `\n... truncated: download the plan-${environment} artifact of this run`;
+            }
+            const found = plan.match(/^(Plan: .*|No changes\..*)$/m);
+            const headline = failed ? 'plan failed' : (found ? found[1] : 'plan ready');
+            const fence = '`'.repeat(3);
+            const marker = `<!-- terraform-plan-${environment} -->`;
+            const body = [
+              marker,
+              `### Terraform plan: \`${environment}\` (${headline})`,
+              '',
+              '<details><summary>Show the plan</summary>',
+              '',
+              fence + 'terraform',
+              plan,
+              fence,
+              '</details>',
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find((c) => c.body && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+      - name: Fail the job if the plan failed
+        if: ${{ steps.plan.outputs.exitcode != '0' }}
+        run: exit 1
+
+  # ------------------------------------------------------------------ terraform apply (manual only)
+  apply:
+    name: Apply (${{ inputs.environment }})
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Optional extra approval, if your GitHub plan supports required reviewers on environments
+    # (Settings > Environments > create dev / test / prod): uncomment the next line.
+    # environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: environments/${{ inputs.environment }}
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Safety checks
+        env:
+          REF: ${{ github.ref }}
+          TARGET: ${{ inputs.environment }}
+          CONFIRM: ${{ inputs.confirm }}
+          PLAN_RUN: ${{ inputs.plan_run_id }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::apply is only allowed from the main branch (current ref: $REF). Start the workflow from main."
+            exit 1
+          fi
+          if [ "$CONFIRM" != "$TARGET" ]; then
+            echo "::error::confirmation does not match: type '$TARGET' in the confirm field."
+            exit 1
+          fi
+          case "$PLAN_RUN" in
+            ''|*[!0-9]*)
+              echo "::error::plan_run_id must be the numeric ID of a plan run."
+              exit 1
+              ;;
+          esac
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ vars.TF_VERSION || 'latest' }}
+          terraform_wrapper: false
+
+      - name: Check AWS credentials
+        run: |
+          if ! aws sts get-caller-identity --query Account --output text > /dev/null 2>&1; then
+            echo "::error::AWS credentials are missing or expired. Learner Lab credentials last a few hours: run scripts/update-github-secrets.sh (see docs/cicd.md)."
+            exit 1
+          fi
+
+      - name: Download the saved plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ inputs.environment }}
+          run-id: ${{ inputs.plan_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: environments/${{ inputs.environment }}
+
+      - name: Check that the plan was made from this commit
+        run: |
+          planned_sha="$(cat plan-sha.txt)"
+          if [ "$planned_sha" != "$GITHUB_SHA" ]; then
+            echo "::error::the plan was made from commit ${planned_sha} but this run is on ${GITHUB_SHA}. Run a new plan."
+            exit 1
+          fi
+
+      - name: terraform init
+        run: |
+          TF_STATE_BUCKET="$(bash "$GITHUB_WORKSPACE/scripts/bootstrap-state.sh" --name)"
+          terraform init -input=false -backend-config="bucket=${TF_STATE_BUCKET}"
+
+      - name: terraform apply (the saved plan)
+        run: terraform apply -input=false -no-color tfplan
+
+      - name: Summary
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          {
+            echo "## Applied: ${ENVIRONMENT}"
+            echo
+            if url="$(terraform output -raw alb_url 2>/dev/null)"; then echo "Application URL: ${url}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
