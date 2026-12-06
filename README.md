@@ -19,14 +19,14 @@ Developers -> Git -> CI/CD pipeline -> Terraform -> AWS
                                                      '- Storage (S3)
 ```
 
-| Part | Content | Status |
-|---|---|---|
-| 1 | Repository, remote state bootstrap, **network** module, dev/test/prod | **done** |
-| 2 | `security` (Security Groups) + `load-balancer` (ALB, listener, target group) | todo |
-| 3 | `compute` (Launch Template, Auto Scaling Group, user_data) | todo |
-| 4 | `database` (RDS + subnet group) + `storage` (S3) | todo |
-| 5 | CI/CD (GitHub Actions: fmt, init, validate, plan, gated apply) | todo |
-| 6 | Tests, cost estimate, architecture diagram, report, demo | todo |
+| Part | Content |
+|---|---|
+| 1 | Repository, remote state bootstrap, **network** module, dev/test/prod |
+| 2 | `security` (Security Groups) + `load-balancer` (ALB, listener, target group) |
+| 3 | `compute` (Launch Template, Auto Scaling Group, user_data) |
+| 4 | `database` (RDS + subnet group) + `storage` (S3) |
+| 5 | CI/CD (GitHub Actions: fmt, init, validate, plan, gated apply) |
+| 6 | Tests, cost estimate, architecture diagram, report, demo |
 
 ## 2. Prerequisites
 
@@ -73,14 +73,14 @@ bucket must be emptied, old versions included, before it can be deleted).
 
 ## 5. Modules
 
-| Module | Role | Status |
-|---|---|---|
-| `network` | VPC, subnets, Internet Gateway, routing, private egress | done ([README](modules/network/README.md)) |
-| `security` | Security Groups, minimal rules | todo |
-| `load-balancer` | ALB, listeners, target groups, health checks | todo |
-| `compute` | Launch Template, Auto Scaling Group, policies | todo |
-| `database` | RDS, subnet group, parameters, security | todo |
-| `storage` | S3, versioning, encryption, lifecycle | todo |
+| Module | Role |
+|---|---|
+| `network` | VPC, subnets, Internet Gateway, routing, private egress |
+| `security` | Security Groups, minimal rules |
+| `load-balancer` | ALB, listeners, target groups, health checks |
+| `compute` | Launch Template, Auto Scaling Group, policies |
+| `database` | RDS, subnet group, parameters, security |
+| `storage` | S3, versioning, encryption, lifecycle |
 
 Repository layout: `bootstrap/` (remote state, local state, run once), `modules/`,
 `environments/{dev,test,prod}/` (one folder and one state file each), `scripts/`, `docs/`,
